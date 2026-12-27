@@ -2,6 +2,7 @@ package com.crowncheats.app
 
 import android.app.Application
 import com.crowncheats.app.core.AIController
+import com.crowncheats.app.core.AdCloseLearner
 import com.crowncheats.app.core.AccessibilityManager
 import com.crowncheats.app.core.ActionController
 import com.crowncheats.app.core.ActivityLogger
@@ -26,6 +27,7 @@ class CrownApp : Application() {
     lateinit var stats: StatisticsManager
     lateinit var gameState: GameStateManager
     lateinit var coordinator: AutomationCoordinator
+    lateinit var closeLearner: AdCloseLearner
     val accessibility = AccessibilityManager
 
     override fun onCreate() {
@@ -40,11 +42,12 @@ class CrownApp : Application() {
         val image = ImageProcessor()
         val ads = AdvertisementDetector()
         val detector = GameDetector()
-        val perception = GamePerceptionEngine(image, OCRProcessor(), ObjectDetectionEngine(image), ads, detector)
+        closeLearner = AdCloseLearner(dao, image, logger)
+        val perception = GamePerceptionEngine(image, OCRProcessor(), ObjectDetectionEngine(image), ads, detector, closeLearner)
         val learning = LearningEngine(dao)
         coordinator = AutomationCoordinator(
             settings, perception, ads, detector, AIController(learning), learning,
-            ActionController(stats, logger), gameState, stats, logger,
+            ActionController(stats, logger), gameState, stats, logger, image, closeLearner,
         )
         if (!cvOk) logger.log("OpenCV failed to initialise", "ERROR")
     }

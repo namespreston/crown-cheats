@@ -3,6 +3,17 @@ package com.crowncheats.app.core
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.graphics.Path
+import android.graphics.PixelFormat
+import android.os.Handler
+import android.os.Looper
+import android.view.MotionEvent
+import android.view.View
+import android.view.WindowManager
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import android.view.accessibility.AccessibilityEvent
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -29,6 +40,12 @@ object AccessibilityManager {
     internal fun onWindowChanged(pkg: String, cls: String) {
         foregroundPackage = pkg
         foregroundClass = cls
+    }
+
+    /** Shows/hides the transparent teach overlay. [onTap] gets real screen pixel coordinates of each user tap. */
+    fun setTeachOverlay(on: Boolean, onTap: ((Float, Float) -> Unit)? = null) {
+        val s = service ?: return
+        Handler(Looper.getMainLooper()).post { if (on) s.showTeach(onTap) else s.hideTeach() }
     }
 
     /** Performs a tap/swipe in real screen pixels. Returns true if the gesture completed. */
@@ -66,7 +83,69 @@ class CrownAccessibilityService : AccessibilityService() {
 
     override fun onInterrupt() {}
 
+    private var overlay: View? = null
+    private var overlayParams: WindowManager.LayoutParams? = null
+    private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+
+    private fun setTouchable(touchable: Boolean) {
+        val v = overlay ?: return
+        val p = overlayParams ?: return
+        p.flags = if (touchable) p.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+        else p.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        (getSystemService(WINDOW_SERVICE) as WindowManager).updateViewLayout(v, p)
+    }
+
+    /**
+     * Full-screen, invisible overlay: it sees where the user touches, then replays the touch
+     * to the game underneath, so the user plays normally while Crown Cheats watches.
+     */
+    internal fun showTeach(onTap: ((Float, Float) -> Unit)?) {
+        if (overlay != null) return
+        val view = object : View(this) {
+            private var dx = 0f
+            private var dy = 0f
+            private var t0 = 0L
+            override fun onTouchEvent(e: MotionEvent): Boolean {
+                when (e.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> { dx = e.rawX; dy = e.rawY; t0 = e.eventTime }
+                    MotionEvent.ACTION_UP -> {
+                        val ux = e.rawX
+                        val uy = e.rawY
+                        val dur = (e.eventTime - t0).coerceIn(30, 1500)
+                        val isTap = Math.hypot((ux - dx).toDouble(), (uy - dy).toDouble()) < 40
+                        uiScope.launch {
+                            setTouchable(false)
+                            AccessibilityManager.gesture(dx, dy, if (isTap) dx else ux, if (isTap) dy else uy, if (isTap) 50 else dur)
+                            delay(120)
+                            setTouchable(true)
+                        }
+                        if (isTap) onTap?.invoke(dx, dy)
+                    }
+                }
+                return true
+            }
+        }
+        view.setBackgroundColor(0x01000000)
+        val lp = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT,
+        )
+        overlay = view
+        overlayParams = lp
+        (getSystemService(WINDOW_SERVICE) as WindowManager).addView(view, lp)
+    }
+
+    internal fun hideTeach() {
+        val v = overlay ?: return
+        overlay = null
+        try { (getSystemService(WINDOW_SERVICE) as WindowManager).removeView(v) } catch (_: Exception) {}
+    }
+
     override fun onUnbind(intent: android.content.Intent?): Boolean {
+        hideTeach()
         AccessibilityManager.attach(null)
         return super.onUnbind(intent)
     }

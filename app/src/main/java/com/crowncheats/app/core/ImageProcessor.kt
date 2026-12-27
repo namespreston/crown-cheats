@@ -3,6 +3,7 @@ package com.crowncheats.app.core
 import android.graphics.Bitmap
 import org.opencv.android.Utils
 import org.opencv.core.Core
+import org.opencv.core.CvType
 import org.opencv.core.Mat
 import org.opencv.core.MatOfDouble
 import org.opencv.core.MatOfPoint
@@ -17,6 +18,10 @@ import kotlin.math.max
 import kotlin.math.min
 
 /** OpenCV based low level vision primitives. */
+class TemplateSpec(val bytes: ByteArray, val size: Int, val offX: Int, val offY: Int, val xFrac: Float, val yFrac: Float)
+
+const val LEARNED_MATCH = 0.82
+
 class ImageProcessor {
 
     private fun rgba(bmp: Bitmap): Mat {
@@ -168,6 +173,65 @@ class ImageProcessor {
         }
         src.release(); rgb.release(); hsv.release(); mask.release(); k.release()
         return res.sortedByDescending { it.score }.take(maxCount)
+    }
+
+    private fun grayMat(bmp: Bitmap): Mat {
+        val src = rgba(bmp)
+        val g = Mat()
+        Imgproc.cvtColor(src, g, Imgproc.COLOR_RGBA2GRAY)
+        src.release()
+        return g
+    }
+
+    /** Grayscale crop of [size]x[size] around (cx,cy), shifted to stay inside the frame. Null if too flat to match. */
+    fun cropTemplate(bmp: Bitmap, cx: Int, cy: Int, size: Int): TemplateSpec? {
+        if (bmp.width < size || bmp.height < size) return null
+        val x0 = (cx - size / 2).coerceIn(0, bmp.width - size)
+        val y0 = (cy - size / 2).coerceIn(0, bmp.height - size)
+        val g = grayMat(bmp)
+        val roi = g.submat(Rect(x0, y0, size, size)).clone()
+        val bytes = ByteArray(size * size)
+        roi.get(0, 0, bytes)
+        g.release(); roi.release()
+        val vals = bytes.map { (it.toInt() and 0xFF).toDouble() }
+        val mean = vals.average()
+        val std = Math.sqrt(vals.sumOf { (it - mean) * (it - mean) } / vals.size)
+        if (std < 10.0) return null
+        return TemplateSpec(bytes, size, cx - x0, cy - y0, cx.toFloat() / bmp.width, cy.toFloat() / bmp.height)
+    }
+
+    /** Finds previously taught close buttons near where they were taught. */
+    fun matchTemplates(bmp: Bitmap, specs: List<TemplateSpec>): List<Target> {
+        if (specs.isEmpty()) return emptyList()
+        val g = grayMat(bmp)
+        val w = g.cols()
+        val h = g.rows()
+        val r = (w * 0.12).toInt()
+        val out = ArrayList<Target>()
+        for (s in specs) {
+            val ex = (s.xFrac * w).toInt() - s.offX
+            val ey = (s.yFrac * h).toInt() - s.offY
+            val x0 = (ex - r).coerceAtLeast(0)
+            val y0 = (ey - r).coerceAtLeast(0)
+            val x1 = (ex + s.size + r).coerceAtMost(w)
+            val y1 = (ey + s.size + r).coerceAtMost(h)
+            if (x1 - x0 < s.size || y1 - y0 < s.size) continue
+            val roi = g.submat(Rect(x0, y0, x1 - x0, y1 - y0))
+            val tpl = Mat(s.size, s.size, CvType.CV_8UC1)
+            tpl.put(0, 0, s.bytes)
+            val res = Mat()
+            Imgproc.matchTemplate(roi, tpl, res, Imgproc.TM_CCOEFF_NORMED)
+            val mm = Core.minMaxLoc(res)
+            if (mm.maxVal >= LEARNED_MATCH && mm.maxVal <= 1.001) {
+                val cx = x0 + mm.maxLoc.x.toInt() + s.offX
+                val cy = y0 + mm.maxLoc.y.toInt() + s.offY
+                val half = s.size / 2
+                out.add(Target(Box(cx - half, cy - half, cx + half, cy + half), "learned button", mm.maxVal.toFloat().coerceAtMost(0.99f)))
+            }
+            roi.release(); tpl.release(); res.release()
+        }
+        g.release()
+        return out
     }
 
     private fun hueName(h: Double) = when {

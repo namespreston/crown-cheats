@@ -41,6 +41,8 @@ class AdvertisementDetector {
         )
     }
 
+    @Volatile var learnedClasses: Set<String> = emptySet()
+
     private var lastCandidate: Box? = null
     private var stableCount = 0
 
@@ -55,11 +57,14 @@ class AdvertisementDetector {
         foregroundClass: String,
         frameW: Int,
         frameH: Int,
+        learned: List<Target> = emptyList(),
+        foreignActivity: Boolean = false,
     ): AdResult {
         val cls = foregroundClass.lowercase()
-        val classEvidence = AD_CLASS_MARKERS.any { cls.contains(it) }
+        val classEvidence = AD_CLASS_MARKERS.any { cls.contains(it) } || foregroundClass in learnedClasses
         val reasons = ArrayList<String>()
         if (classEvidence) reasons.add("ad activity")
+        if (learned.isNotEmpty()) reasons.add("taught close button")
 
         var textEvidence = false
         var countdown: String? = null // explicit "reward in 5" / "skip in 5" style timer
@@ -88,9 +93,13 @@ class AdvertisementDetector {
             }
         }
         glyphs.forEach { candidates.add(it) }
+        learned.forEach { candidates.add(it) }
 
         val explicitSkip = candidates.any { it.label.lowercase().filter(Char::isLetter) in SKIP_AD_WORDS }
-        val evidence = classEvidence || textEvidence || countdown != null || explicitSkip
+        // An activity that is not the game's main one, together with a close-like control, is an ad.
+        val foreignEvidence = foreignActivity && candidates.isNotEmpty()
+        if (foreignEvidence) reasons.add("different activity than gameplay")
+        val evidence = classEvidence || textEvidence || countdown != null || explicitSkip || learned.isNotEmpty() || foreignEvidence
         if (!evidence) {
             reset()
             return AdResult()

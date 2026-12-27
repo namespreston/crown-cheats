@@ -81,7 +81,8 @@ fun CrownTheme(content: @Composable () -> Unit) {
 
 @Composable
 fun Dashboard(
-    ui: UiState, settings: Settings, stats: Stats, logs: List<LogEntry>, accessibilityOn: Boolean,
+    ui: UiState, settings: Settings, stats: Stats, logs: List<LogEntry>, accessibilityOn: Boolean, taught: Int,
+    onTeach: () -> Unit, onForget: () -> Unit,
     onStart: () -> Unit, onPause: () -> Unit, onStop: () -> Unit,
     onAutoplay: (Boolean) -> Unit, onAutoAds: (Boolean) -> Unit,
     onPickGame: (String, String) -> Unit, onOpenA11y: () -> Unit, onOpenGame: () -> Unit,
@@ -140,6 +141,21 @@ fun Dashboard(
             Panel("Controls") {
                 ToggleRow("Autoplay (AI plays the game)", settings.autoplay, onAutoplay)
                 ToggleRow("Automatic ad dismissal", settings.autoDismissAds, onAutoAds)
+            }
+        }
+        item {
+            Panel("Teach the AI to close ads") {
+                Text(
+                    "1) Start the AI and open your game.  2) When an ad shows, press Teach (or the notification button 'Teach ad close').  " +
+                        "3) Close the ad yourself - tap the close button. Crown Cheats keeps your taps working and learns the button.  4) Press Done teaching.",
+                    color = Muted, fontSize = 12.sp,
+                )
+                Text("Taught close buttons for this game: $taught", Modifier.padding(top = 8.dp), fontWeight = FontWeight.SemiBold)
+                Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = onTeach, enabled = ui.running) { Text(if (ui.teaching) "Done teaching" else "Teach: I'll close an ad") }
+                    if (taught > 0) OutlinedButton(onClick = onForget) { Text("Forget") }
+                }
+                if (ui.teaching) Text("Teaching ON - your taps are being watched", color = Gold, modifier = Modifier.padding(top = 6.dp))
             }
         }
         item { Preview(ui) }

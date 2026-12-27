@@ -23,8 +23,65 @@ class AutomationCoordinator(
     private val state: GameStateManager,
     private val stats: StatisticsManager,
     private val logger: ActivityLogger,
+    private val image: ImageProcessor,
+    private val learner: AdCloseLearner,
 ) {
     private class Pending(val d: Decision, val before: Perception, val at: Long)
+    private class Demo(val x: Int, val y: Int, val before: Bitmap, val cls: String, val foreign: Boolean, val at: Long)
+
+    private val demos = java.util.concurrent.ConcurrentLinkedQueue<Demo>()
+    @Volatile private var lastFrame: Bitmap? = null
+    @Volatile private var teaching = false
+    @Volatile private var teachUntil = 0L
+    @Volatile private var cap: ScreenCaptureManager? = null
+    private val classCounts = java.util.concurrent.ConcurrentHashMap<String, Int>()
+
+    fun isTeaching() = teaching
+
+    /** Teach mode: the user closes an ad themselves; Crown Cheats watches and learns the close control. */
+    fun setTeaching(on: Boolean) {
+        if (on && !isRunning()) { logger.log("Start the AI before teaching", "WARN"); return }
+        teaching = on
+        teachUntil = System.currentTimeMillis() + 180_000
+        state.update { it.copy(teaching = on) }
+        if (on) {
+            AccessibilityManager.setTeachOverlay(true) { rx, ry -> onUserTap(rx, ry) }
+            logger.log("Teach mode ON - close the ad yourself; Crown Cheats will learn the button you tap")
+        } else {
+            AccessibilityManager.setTeachOverlay(false)
+            logger.log("Teach mode OFF")
+        }
+    }
+
+    private fun onUserTap(rx: Float, ry: Float) {
+        val c = cap ?: return
+        val before = lastFrame ?: return
+        val cls = AccessibilityManager.foregroundClass
+        demos.add(Demo((rx * c.captureW / c.screenW).toInt(), (ry * c.captureH / c.screenH).toInt(), before, cls, isForeign(cls), System.currentTimeMillis()))
+    }
+
+    private fun mainClass(): String? = classCounts.maxByOrNull { it.value }?.takeIf { classCounts.values.sum() >= 8 }?.key
+
+    private fun isForeign(cls: String): Boolean {
+        val main = mainClass() ?: return false
+        return cls.isNotBlank() && cls != main && !cls.startsWith("android.") && !cls.startsWith("androidx.") && !cls.startsWith("com.android.")
+    }
+
+    private fun processDemos(now: Long, frame: Bitmap, game: String) {
+        while (true) {
+            val d = demos.peek() ?: return
+            if (now - d.at < 1200) return
+            demos.poll()
+            val changed = image.motion(d.before, frame)
+            if (changed < 0.08f) {
+                logger.log("Your tap did not change the screen - not learned")
+            } else if (learner.record(game, d.before, d.x, d.y, d.cls, d.foreign)) {
+                logger.log("Learned a close control at (${d.x},${d.y}) - ${learner.count.value} taught for this game")
+            } else {
+                logger.log("That spot is too plain to learn - tap the X/Close icon itself", "WARN")
+            }
+        }
+    }
 
     private var scope: CoroutineScope? = null
     private var job: Job? = null
@@ -32,18 +89,21 @@ class AutomationCoordinator(
 
     fun isRunning() = job?.isActive == true
 
-    fun start(cap: ScreenCaptureManager, onFinished: () -> Unit) {
+    fun start(capture: ScreenCaptureManager, onFinished: () -> Unit) {
         stop()
+        cap = capture
+        classCounts.clear()
+        learner.load(settings.settings.value.gamePackage)
         paused = false
-        actions.bind(cap)
+        actions.bind(capture)
         ads.reset(); gameDetector.reset()
         val sc = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         scope = sc
-        state.update { UiState(running = true, status = "Starting", frameW = cap.captureW, frameH = cap.captureH) }
+        state.update { UiState(running = true, status = "Starting", frameW = capture.captureW, frameH = capture.captureH) }
         logger.log("AI started")
         job = sc.launch {
             try {
-                loop(cap)
+                loop(capture)
             } finally {
                 onFinished()
             }
@@ -51,12 +111,14 @@ class AutomationCoordinator(
     }
 
     fun stop() {
+        if (teaching) { teaching = false; AccessibilityManager.setTeachOverlay(false) }
+        demos.clear()
         val had = job != null
         job?.cancel(); job = null
         scope?.cancel(); scope = null
         actions.bind(null)
         if (had) {
-            state.update { it.copy(running = false, paused = false, status = "Stopped", objective = "Stopped", overlays = emptyList()) }
+            state.update { it.copy(running = false, paused = false, teaching = false, status = "Stopped", objective = "Stopped", overlays = emptyList()) }
             logger.log("AI stopped")
         }
     }
@@ -67,7 +129,7 @@ class AutomationCoordinator(
         logger.log(if (paused) "Paused" else "Resumed")
     }
 
-    private suspend fun loop(cap: ScreenCaptureManager) {
+    private suspend fun loop(capt: ScreenCaptureManager) {
         var prev: Bitmap? = null
         var lastTick = System.currentTimeMillis()
         var playMs = 0L
@@ -88,8 +150,11 @@ class AutomationCoordinator(
                 val now = System.currentTimeMillis()
                 val dt = now - lastTick
                 lastTick = now
-                val frame = cap.latest() ?: continue
+                val frame = capt.latest() ?: continue
+                lastFrame = frame
                 val s = settings.settings.value
+                processDemos(now, frame, s.gamePackage)
+                if (teaching && now > teachUntil) { logger.log("Teach mode timed out"); setTeaching(false) }
 
                 if (s.gamePackage.isBlank()) {
                     publishIdle(frame, "Select a game to begin"); continue
@@ -108,9 +173,11 @@ class AutomationCoordinator(
                     publishIdle(frame, ScreenState.NOT_ACTIVE.label, ScreenState.NOT_ACTIVE); continue
                 }
 
-                val p = perception.perceive(frame, prev, true, AccessibilityManager.foregroundClass)
+                val cls = AccessibilityManager.foregroundClass
+                val p = perception.perceive(frame, prev, true, cls, isForeign(cls))
                 prev = frame
 
+                if (p.screen == ScreenState.GAMEPLAY && !p.ad.isAd && cls.isNotBlank()) classCounts.merge(cls, 1, Int::plus)
                 if (p.screen == ScreenState.GAMEPLAY && !adEpisode) {
                     playMs += dt
                     while (playMs >= 1000) { stats.addPlayTime(1); playMs -= 1000 }
@@ -132,7 +199,7 @@ class AutomationCoordinator(
                         logger.log("Advertisement detected: ${p.ad.reason}")
                     }
                     val t = p.ad.target
-                    if (s.autoDismissAds && !paused && p.ad.phase == AdPhase.DISMISSABLE && t != null) {
+                    if (s.autoDismissAds && !paused && !teaching && p.ad.phase == AdPhase.DISMISSABLE && t != null) {
                         targetBox = t.box
                         if (now - lastDismissAt > 2500) {
                             if (dismissAttempts < 3) {
@@ -155,7 +222,7 @@ class AutomationCoordinator(
                         awaitingVerify = false; dismissAttempts = 0; gaveUpLogged = false
                         ads.reset()
                     }
-                } else if (s.autoplay && !paused) {
+                } else if (s.autoplay && !paused && !teaching) {
                     pending?.let {
                         if (now - it.at >= 350) {
                             val r = learning.reward(it.before, p)
@@ -211,6 +278,7 @@ class AutomationCoordinator(
                 screen = p.screen,
                 objective = when {
                     adEpisode -> if (p.ad.phase == AdPhase.DISMISSABLE) "Dismiss advertisement" else "Wait for advertisement to end"
+                    teaching -> "Teach mode - you close the ad, I learn"
                     paused || !settings.settings.value.autoplay -> "Autoplay off - observing"
                     d != null -> d.objective
                     else -> it.objective

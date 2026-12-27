@@ -11,16 +11,19 @@ class GamePerceptionEngine(
     private val objects: ObjectDetectionEngine,
     private val ads: AdvertisementDetector,
     private val detector: GameDetector,
+    private val learner: AdCloseLearner,
 ) {
     private val scoreRx = Regex("^[\\d,.]{1,10}$")
     private val levelRx = Regex("(?i)level\\s*(\\d+)")
 
-    suspend fun perceive(frame: Bitmap, prev: Bitmap?, foregroundIsGame: Boolean, foregroundClass: String): Perception =
+    suspend fun perceive(frame: Bitmap, prev: Bitmap?, foregroundIsGame: Boolean, foregroundClass: String, foreignActivity: Boolean = false): Perception =
         withContext(Dispatchers.Default) {
             val texts = ocr.read(frame)
             val motion = image.motion(prev, frame)
             val glyphs = image.findCloseGlyphs(frame)
-            val ad = if (foregroundIsGame) ads.analyze(texts, glyphs, foregroundClass, frame.width, frame.height) else AdResult()
+            val learned = if (foregroundIsGame) learner.match(frame) else emptyList()
+            ads.learnedClasses = learner.learnedClasses
+            val ad = if (foregroundIsGame) ads.analyze(texts, glyphs, foregroundClass, frame.width, frame.height, learned, foreignActivity) else AdResult()
             val (screen, conf) = detector.classify(foregroundIsGame, ad, texts, motion, image.brightnessStats(frame))
             val objs = if (screen == ScreenState.GAMEPLAY) objects.detect(frame) else emptyList()
             Perception(frame, texts, objs, glyphs, motion, screen, conf, ad, variables(texts, frame.height))

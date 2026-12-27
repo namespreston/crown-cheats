@@ -22,6 +22,7 @@ data class UiState(
     val overlays: List<Overlay> = emptyList(),
     val variables: Map<String, String> = emptyMap(),
     val learnedStates: Int = 0,
+    val teaching: Boolean = false,
 )
 
 /** Single observable source of truth for what the AI currently sees and intends. */

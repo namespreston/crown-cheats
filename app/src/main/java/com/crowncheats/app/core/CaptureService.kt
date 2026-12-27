@@ -20,6 +20,7 @@ class CaptureService : Service() {
     companion object {
         const val ACTION_START = "com.crowncheats.app.START"
         const val ACTION_STOP = "com.crowncheats.app.STOP"
+        const val ACTION_TEACH = "com.crowncheats.app.TEACH"
         const val EXTRA_CODE = "code"
         const val EXTRA_DATA = "data"
         private const val CHANNEL = "crown_running"
@@ -35,6 +36,11 @@ class CaptureService : Service() {
         if (intent?.action == ACTION_STOP) {
             app.coordinator.stop()
             shutdown()
+            return START_NOT_STICKY
+        }
+        if (intent?.action == ACTION_TEACH) {
+            app.coordinator.setTeaching(!app.coordinator.isTeaching())
+            startInForeground()
             return START_NOT_STICKY
         }
         val data = intent?.let { IntentCompat.getParcelableExtra(it, EXTRA_DATA, Intent::class.java) }
@@ -69,12 +75,17 @@ class CaptureService : Service() {
         val stop = PendingIntent.getService(
             this, 1, Intent(this, CaptureService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE,
         )
+        val teachOn = (application as CrownApp).coordinator.isTeaching()
+        val teach = PendingIntent.getService(
+            this, 2, Intent(this, CaptureService::class.java).setAction(ACTION_TEACH), PendingIntent.FLAG_IMMUTABLE,
+        )
         val n: Notification = NotificationCompat.Builder(this, CHANNEL)
             .setContentTitle("Crown Cheats is running")
-            .setContentText("Monitoring the game screen")
+            .setContentText(if (teachOn) "Teach mode: close the ad yourself" else "Monitoring the game screen")
             .setSmallIcon(android.R.drawable.ic_media_play)
             .setOngoing(true)
             .setContentIntent(open)
+            .addAction(0, if (teachOn) "Done teaching" else "Teach ad close", teach)
             .addAction(0, "Stop", stop)
             .build()
         ServiceCompat.startForeground(this, NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)

@@ -36,6 +36,7 @@ class MainActivity : ComponentActivity() {
         val settings by app.settings.settings.collectAsStateWithLifecycle()
         val stats by app.stats.stats.collectAsStateWithLifecycle()
         val logs by app.logger.logs.collectAsStateWithLifecycle()
+        val taught by app.closeLearner.count.collectAsStateWithLifecycle()
         val a11y by app.accessibility.enabled.collectAsStateWithLifecycle()
 
         val projection = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
@@ -53,11 +54,13 @@ class MainActivity : ComponentActivity() {
         }
 
         Dashboard(
-            ui = ui, settings = settings, stats = stats, logs = logs, accessibilityOn = a11y,
+            ui = ui, settings = settings, stats = stats, logs = logs, accessibilityOn = a11y, taught = taught,
             onStart = {
                 if (settings.gamePackage.isBlank()) app.logger.log("Select a game first", "WARN")
                 else projection.launch((getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager).createScreenCaptureIntent())
             },
+            onTeach = { app.coordinator.setTeaching(!app.coordinator.isTeaching()) },
+            onForget = { app.closeLearner.clear(settings.gamePackage) },
             onPause = { app.coordinator.togglePause() },
             onStop = { startService(Intent(this, CaptureService::class.java).setAction(CaptureService.ACTION_STOP)) },
             onAutoplay = { v -> app.settings.update { it.copy(autoplay = v) } },
