@@ -140,6 +140,39 @@ class ImageProcessor {
         return out
     }
 
+    /**
+     * Wide, solid, saturated rounded rectangles (green/blue/orange) in the lower 60% of the screen:
+     * what "Install" / "Play" / "Open" call-to-action buttons of ads and Google Play look like.
+     * These are never tapped; they only count as ad evidence and as no-go areas.
+     */
+    fun findPromoButtons(bmp: Bitmap): List<Box> {
+        val src = rgba(bmp)
+        val hsv = Mat()
+        Imgproc.cvtColor(src, hsv, Imgproc.COLOR_RGB2HSV)
+        src.release()
+        val mask = Mat()
+        Core.inRange(hsv, Scalar(8.0, 150.0, 130.0), Scalar(130.0, 255.0, 255.0), mask)
+        hsv.release()
+        val k = Imgproc.getStructuringElement(Imgproc.MORPH_RECT, Size(5.0, 5.0))
+        Imgproc.morphologyEx(mask, mask, Imgproc.MORPH_CLOSE, k)
+        k.release()
+        val contours = ArrayList<MatOfPoint>()
+        Imgproc.findContours(mask, contours, Mat(), Imgproc.RETR_EXTERNAL, Imgproc.CHAIN_APPROX_SIMPLE)
+        val w = bmp.width
+        val h = bmp.height
+        val out = ArrayList<Box>()
+        for (c in contours) {
+            val r = Imgproc.boundingRect(c)
+            val fill = Imgproc.contourArea(c) / (r.width * r.height).toDouble().coerceAtLeast(1.0)
+            if (r.width in (w * 0.25).toInt()..(w * 0.9).toInt() && r.height in (h * 0.035).toInt()..(h * 0.13).toInt() &&
+                r.width >= r.height * 2.5 && fill > 0.85 && r.y > h * 0.4
+            ) out.add(Box(r.x, r.y, r.x + r.width, r.y + r.height))
+            c.release()
+        }
+        mask.release()
+        return out
+    }
+
     /** Saturated, compact colour regions - candidates for interactive game objects. */
     fun salientBlobs(bmp: Bitmap, maxCount: Int = 12): List<DetectedObject> {
         val src = rgba(bmp)

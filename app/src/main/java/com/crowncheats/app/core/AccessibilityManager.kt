@@ -44,6 +44,16 @@ object AccessibilityManager {
         foregroundClass = cls
     }
 
+    fun back(): Boolean = service?.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK) ?: false
+
+    /** Brings the selected game back to the foreground (used after an ad sent the user to the store). */
+    fun launchGame(pkg: String): Boolean {
+        val s = service ?: return false
+        val i = s.packageManager.getLaunchIntentForPackage(pkg) ?: return false
+        i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+        return try { s.startActivity(i); true } catch (e: Exception) { false }
+    }
+
     class NodeInfo(val text: String, val id: String, val rect: Rect, val clickable: Boolean)
 
     /** Package of the window the user is really looking at (more reliable than window events alone). */

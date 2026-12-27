@@ -19,6 +19,7 @@ class GamePerceptionEngine(
 
     private var cachedTexts: List<TextBlock> = emptyList()
     private var cachedGlyphs: List<Target> = emptyList()
+    private var cachedPromos: List<Box> = emptyList()
     private var cachedLearned: List<Target> = emptyList()
     private var cachedAt = 0L
     private var lastScreen = ScreenState.UNKNOWN
@@ -47,18 +48,19 @@ class GamePerceptionEngine(
             cachedTexts = ocr.read(frame) + extraTexts
             cachedGlyphs = image.findCloseGlyphs(frame)
             cachedLearned = if (foregroundIsGame) learner.match(frame) else emptyList()
+            cachedPromos = image.findPromoButtons(frame)
             cachedAt = now
         }
         val texts = cachedTexts
         val glyphs = cachedGlyphs
         ads.learnedClasses = learner.learnedClasses
         val ad = if (foregroundIsGame) {
-            ads.analyze(texts, glyphs, foregroundClass, frame.width, frame.height, cachedLearned, foreignActivity, nodeTargets, adContext)
+            ads.analyze(texts, glyphs, foregroundClass, frame.width, frame.height, cachedLearned, foreignActivity, nodeTargets, adContext, cachedPromos)
         } else AdResult()
         val (screen, conf) = detector.classify(foregroundIsGame, ad, texts, motion, image.brightnessStats(frame))
         lastScreen = screen
         val objs = if (screen == ScreenState.GAMEPLAY && !fast) objects.detect(frame) else emptyList()
-        Perception(frame, texts, objs, glyphs, motion, screen, conf, ad, variables(texts, frame.height))
+        Perception(frame, texts, objs, glyphs, motion, screen, conf, ad, cachedPromos, variables(texts, frame.height))
     }
 
     private fun variables(texts: List<TextBlock>, frameH: Int): Map<String, String> {

@@ -61,12 +61,14 @@ class AdvertisementDetector {
         foreignActivity: Boolean = false,
         nodeTargets: List<Target> = emptyList(),
         adContext: Boolean = false,
+        promos: List<Box> = emptyList(),
     ): AdResult {
         val cls = foregroundClass.lowercase()
         val classEvidence = AD_CLASS_MARKERS.any { cls.contains(it) } || foregroundClass in learnedClasses
         val reasons = ArrayList<String>()
         if (classEvidence) reasons.add("ad activity")
         if (learned.isNotEmpty()) reasons.add("taught close button")
+        if (promos.isNotEmpty()) reasons.add("promo button")
         if (adContext) reasons.add("returned to the game after an ad")
 
         var textEvidence = false
@@ -103,7 +105,7 @@ class AdvertisementDetector {
         // An activity that is not the game's main one, together with a close-like control, is an ad.
         val foreignEvidence = foreignActivity && candidates.isNotEmpty()
         if (foreignEvidence) reasons.add("different activity than gameplay")
-        val evidence = classEvidence || textEvidence || countdown != null || explicitSkip || learned.isNotEmpty() || foreignEvidence || adContext
+        val evidence = classEvidence || textEvidence || countdown != null || explicitSkip || learned.isNotEmpty() || foreignEvidence || adContext || promos.isNotEmpty()
         if (!evidence) {
             reset()
             return AdResult()
@@ -117,7 +119,7 @@ class AdvertisementDetector {
 
         val unsafe = texts.filter { t -> DANGEROUS.any { t.text.lowercase().contains(it) } }
         val best = candidates
-            .filter { c -> c.confidence >= MIN_CONFIDENCE && unsafe.none { it.box.overlaps(c.box, 6) } }
+            .filter { c -> c.confidence >= MIN_CONFIDENCE && unsafe.none { it.box.overlaps(c.box, 6) } && promos.none { it.overlaps(c.box, 6) } }
             .maxByOrNull { it.confidence }
 
         if (best == null) {

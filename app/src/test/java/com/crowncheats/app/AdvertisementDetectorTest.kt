@@ -62,4 +62,11 @@ class AdvertisementDetectorTest {
         val texts = listOf(t("Done", 850, 100, 960, 160))
         repeat(3) { assertNull(d.analyze(texts, emptyList(), "", w, h).target) }
     }
+
+    @Test fun closeNextToPromoButtonIsRejected() {
+        val d = AdvertisementDetector()
+        val texts = listOf(t("Done", 850, 1700, 960, 1760))
+        val promo = listOf(Box(700, 1690, 990, 1780))
+        repeat(3) { assertNull(d.analyze(texts, emptyList(), "", w, h, promos = promo).target) }
+    }
 }

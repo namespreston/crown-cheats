@@ -56,5 +56,6 @@ data class Perception(
     val screen: ScreenState,
     val screenConfidence: Float,
     val ad: AdResult,
+    val promos: List<Box> = emptyList(),
     val variables: Map<String, String>,
 )

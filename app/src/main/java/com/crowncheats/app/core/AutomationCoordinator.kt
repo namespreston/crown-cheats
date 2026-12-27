@@ -149,6 +149,9 @@ class AutomationCoordinator(
         var candSeen = false
         var noCandFrames = 0
         var fast = false
+        var awayAt = 0L
+        var returnTries = 0
+        var lastReturnAt = 0L
         var lastNodeAt = 0L
         var nodeTexts: List<TextBlock> = emptyList()
         var nodeTargets: List<Target> = emptyList()
@@ -180,9 +183,9 @@ class AutomationCoordinator(
                 if (!fgGame && wasGameFg) {
                     logger.log("Game left the foreground")
                     pending = null; prev = null; fast = false
-                    if (adEpisode || now - lastAdSeenAt < 60_000) {
+                    if (adEpisode || now - lastAdSeenAt < 60_000 || activePkg?.contains("vending") == true) {
                         leftForExternal = true
-                        logger.log("Ad opened outside the game ($activePkg) - not touching anything, waiting for you to return")
+                        logger.log("Ad opened outside the game ($activePkg) - not touching it, returning to the game")
                     }
                 }
                 if (fgGame && wasGameFg.not() && leftForExternal) {
@@ -195,10 +198,26 @@ class AutomationCoordinator(
                 }
                 wasGameFg = fgGame
                 if (!fgGame) {
-                    val st = if (leftForExternal) "Ad opened outside the game - waiting for you to return" else ScreenState.NOT_ACTIVE.label
+                    if (awayAt == 0L) { awayAt = now; returnTries = 0 }
+                    val away = now - awayAt
+                    val ownApp = activePkg == "com.crowncheats.app"
+                    // Hands-free: leave store/ad pages with Back, then relaunch the game if that did not work.
+                    if (s.autoplay && !paused && !teaching && away > 1500 && now - lastReturnAt > 2500) {
+                        lastReturnAt = now
+                        returnTries++
+                        if (!ownApp && returnTries % 3 != 0 && returnTries <= 6) {
+                            logger.log("Not in the game ($activePkg) - going back")
+                            AccessibilityManager.back()
+                        } else {
+                            logger.log("Relaunching ${s.gameLabel.ifBlank { s.gamePackage }}")
+                            AccessibilityManager.launchGame(s.gamePackage)
+                        }
+                    }
+                    val st = if (leftForExternal) "Ad opened outside the game - returning to it" else ScreenState.NOT_ACTIVE.label
                     publishIdle(frame, st, ScreenState.NOT_ACTIVE); continue
                 }
 
+                awayAt = 0L
                 val adContext = now < adContextUntil
                 if (adContextUntil != 0L && !adContext) { adContextUntil = 0; if (adEpisode && !awaitingVerify) { adEpisode = false; ads.reset(); logger.log("Ad context timed out - gameplay resumed") } }
                 if (adContext || adEpisode || !fast || now - lastNodeAt > 1500) {
