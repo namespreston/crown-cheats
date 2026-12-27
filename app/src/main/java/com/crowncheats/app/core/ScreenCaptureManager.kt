@@ -14,11 +14,11 @@ import android.util.DisplayMetrics
 import android.view.WindowManager
 
 /** MediaProjection screen capture, downscaled so vision/OCR stays fast. */
-class ScreenCaptureManager(private val ctx: Context, private val projection: MediaProjection) {
-    val screenW: Int
-    val screenH: Int
-    val captureW: Int
-    val captureH: Int
+class ScreenCaptureManager(private val ctx: Context, private val projection: MediaProjection) : FrameSource {
+    override val screenW: Int
+    override val screenH: Int
+    override val captureW: Int
+    override val captureH: Int
     private val dpi: Int
     private var reader: ImageReader? = null
     private var display: VirtualDisplay? = null
@@ -55,7 +55,7 @@ class ScreenCaptureManager(private val ctx: Context, private val projection: Med
     }
 
     /** Latest frame as an independent bitmap, or null if none is available yet. */
-    fun latest(): Bitmap? {
+    override fun latest(): Bitmap? {
         val img = reader?.acquireLatestImage() ?: return null
         try {
             val plane = img.planes[0]
@@ -72,7 +72,7 @@ class ScreenCaptureManager(private val ctx: Context, private val projection: Med
         }
     }
 
-    fun release() {
+    override fun release() {
         stopped = true
         display?.release(); display = null
         reader?.close(); reader = null

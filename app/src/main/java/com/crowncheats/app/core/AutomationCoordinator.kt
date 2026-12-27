@@ -33,7 +33,7 @@ class AutomationCoordinator(
     @Volatile private var lastFrame: Bitmap? = null
     @Volatile private var teaching = false
     @Volatile private var teachUntil = 0L
-    @Volatile private var cap: ScreenCaptureManager? = null
+    @Volatile private var cap: FrameSource? = null
     private val classCounts = java.util.concurrent.ConcurrentHashMap<String, Int>()
 
     fun isTeaching() = teaching
@@ -89,7 +89,7 @@ class AutomationCoordinator(
 
     fun isRunning() = job?.isActive == true
 
-    fun start(capture: ScreenCaptureManager, onFinished: () -> Unit) {
+    fun start(capture: FrameSource, onFinished: () -> Unit) {
         stop()
         cap = capture
         classCounts.clear()
@@ -129,7 +129,7 @@ class AutomationCoordinator(
         logger.log(if (paused) "Paused" else "Resumed")
     }
 
-    private suspend fun loop(capt: ScreenCaptureManager) {
+    private suspend fun loop(capt: FrameSource) {
         var prev: Bitmap? = null
         var lastTick = System.currentTimeMillis()
         var playMs = 0L
@@ -349,6 +349,7 @@ class AutomationCoordinator(
         state.update {
             it.copy(
                 status = p.screen.label,
+                frameW = p.frame.width, frameH = p.frame.height,
                 screen = p.screen,
                 objective = when {
                     adEpisode -> if (p.ad.phase == AdPhase.DISMISSABLE) "Dismiss advertisement" else "Wait for advertisement to end"

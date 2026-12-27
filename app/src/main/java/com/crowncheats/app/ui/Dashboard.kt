@@ -56,6 +56,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.aspectRatio
 import android.content.Intent
 import androidx.compose.ui.graphics.toArgb
+import com.crowncheats.app.core.CaptureState
+import com.crowncheats.app.core.CaptureStatus
 import com.crowncheats.app.core.DiagStatus
 import com.crowncheats.app.core.OverlayKind
 import com.crowncheats.app.core.RootState
@@ -90,6 +92,7 @@ fun Dashboard(
     onAutoplay: (Boolean) -> Unit, onAutoAds: (Boolean) -> Unit, onHelixTap: (Boolean) -> Unit,
     onPickGame: (String, String) -> Unit, onOpenA11y: () -> Unit, onOpenGame: () -> Unit,
     rootPanel: @Composable () -> Unit = {},
+    capturePanel: @Composable () -> Unit = {},
 ) {
     var picking by remember { mutableStateOf(false) }
     if (picking) GamePicker({ picking = false }) { pkg, label -> picking = false; onPickGame(pkg, label) }
@@ -127,6 +130,7 @@ fun Dashboard(
                 }
             }
         }
+        item { capturePanel() }
         item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = onStart, enabled = !ui.running, modifier = Modifier.weight(1f)) {
@@ -376,6 +380,56 @@ fun RootDetectionPanel(
             val c = when (d.status) { DiagStatus.PASS -> green; DiagStatus.FAIL -> red; DiagStatus.INFO -> Gold; DiagStatus.SKIP -> Muted }
             Text("${d.status.name}  ${d.name}", color = c, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             Text(d.detail, color = Muted, fontSize = 12.sp)
+        }
+    }
+}
+
+/** Capture backend selection and live capture health (root is primary; MediaProjection is optional). */
+@Composable
+fun CapturePanel(
+    cap: CaptureStatus, root: RootUi, settings: Settings, running: Boolean,
+    onBackend: (String) -> Unit, onInterval: (Long) -> Unit, onCheckRoot: () -> Unit,
+) {
+    val green = Color(0xFF4ADE80)
+    val red = Color(0xFFF87171)
+    val isRoot = settings.captureBackend == "root"
+    val rs = if (cap.state == CaptureState.STOPPED) root.rootStatus else cap.rootStatus
+    Panel("Screen capture") {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (isRoot) Button(onClick = {}, enabled = !running) { Text("Root (primary)") }
+            else OutlinedButton(onClick = { onBackend("root") }, enabled = !running) { Text("Root (primary)") }
+            if (!isRoot) Button(onClick = {}, enabled = !running) { Text("MediaProjection") }
+            else OutlinedButton(onClick = { onBackend("projection") }, enabled = !running) { Text("MediaProjection") }
+        }
+        Text(
+            if (isRoot) "Root capture does not use MediaProjection, so it keeps working alongside other apps such as Macrorify."
+            else "MediaProjection can be stopped by other apps that start their own screen capture. It is never used automatically if root capture fails.",
+            color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp),
+        )
+        if (isRoot) {
+            Info("Root permission", rs.state.name.replace('_', ' ') + " - " + rs.detail)
+            Info(
+                "Capture status",
+                cap.state.name.lowercase().replaceFirstChar { it.uppercase() } + ": " + cap.message,
+            )
+            Row(Modifier.fillMaxWidth()) {
+                Stat("FPS", "%.1f".format(cap.fps), Modifier.weight(1f))
+                Stat("Frames", cap.frames.toString(), Modifier.weight(1f))
+                Stat("Failures", cap.failures.toString(), Modifier.weight(1f))
+            }
+            if (cap.mode.isNotBlank()) Text("Mode: ${cap.mode}", color = Muted, fontSize = 12.sp)
+            if (cap.state == CaptureState.FAILED || rs.state == RootState.NO_SU || rs.state == RootState.DENIED) {
+                Text("Root is not available to Crown Cheats. Grant root to this app in VMOS, then press Check root.", color = red, fontSize = 12.sp)
+            }
+            Text("Screenshot interval: ${settings.frameIntervalMs} ms", Modifier.padding(top = 8.dp), color = Muted, fontSize = 12.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(200L, 300L, 500L, 1000L).forEach { ms ->
+                    val pad = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp)
+                    if (ms == settings.frameIntervalMs) Button(onClick = { onInterval(ms) }, contentPadding = pad) { Text("$ms") }
+                    else OutlinedButton(onClick = { onInterval(ms) }, contentPadding = pad) { Text("$ms") }
+                }
+            }
+            if (!running) OutlinedButton(onClick = onCheckRoot, Modifier.padding(top = 8.dp)) { Text("Check root") }
         }
     }
 }

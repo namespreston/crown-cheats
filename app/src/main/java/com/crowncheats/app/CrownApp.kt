@@ -36,6 +36,8 @@ class CrownApp : Application() {
     val accessibility = AccessibilityManager
     lateinit var rootDetection: RootDetectionManager
     lateinit var references: ReferenceStore
+    val captureStatus = kotlinx.coroutines.flow.MutableStateFlow(com.crowncheats.app.core.CaptureStatus())
+    @Volatile var activeBackend = ""
 
     override fun onCreate() {
         super.onCreate()

@@ -27,4 +27,11 @@ class RootScreenCaptureTest {
         assertTrue(RootScreenCapture.isBlack(IntArray(100) { 0xFF000000.toInt() }))
         assertFalse(RootScreenCapture.isBlack(IntArray(100) { if (it == 5) 0xFF204060.toInt() else 0xFF000000.toInt() }))
     }
+
+    @Test fun captureSizeKeepsAspectAndEvenSides() {
+        val (w, h) = com.crowncheats.app.core.RootScreenshotCapture.captureSize(1080, 2400)
+        assertEquals(1000, h)
+        assertEquals(450, w)
+        assertTrue(w % 2 == 0 && h % 2 == 0)
+    }
 }

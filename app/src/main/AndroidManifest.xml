@@ -37,6 +37,11 @@
             android:foregroundServiceType="dataSync" />
 
         <service
+            android:name=".core.RootCaptureService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
+        <service
             android:name=".core.CrownAccessibilityService"
             android:exported="true"
             android:label="@string/app_name"

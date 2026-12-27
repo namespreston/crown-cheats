@@ -4,10 +4,10 @@ import kotlinx.coroutines.delay
 
 /** Turns decisions in capture-frame coordinates into real touch gestures. */
 class ActionController(private val stats: StatisticsManager, private val logger: ActivityLogger) {
-    @Volatile private var capture: ScreenCaptureManager? = null
+    @Volatile private var capture: FrameSource? = null
     private var lastAt = 0L
 
-    fun bind(c: ScreenCaptureManager?) { capture = c }
+    fun bind(c: FrameSource?) { capture = c }
 
     private suspend fun throttle() {
         val wait = 60 - (System.currentTimeMillis() - lastAt)
@@ -31,6 +31,6 @@ class ActionController(private val stats: StatisticsManager, private val logger:
         return ok
     }
 
-    private fun sx(c: ScreenCaptureManager, x: Int) = x.toFloat() * c.screenW / c.captureW
-    private fun sy(c: ScreenCaptureManager, y: Int) = y.toFloat() * c.screenH / c.captureH
+    private fun sx(c: FrameSource, x: Int) = x.toFloat() * c.screenW / c.captureW
+    private fun sy(c: FrameSource, y: Int) = y.toFloat() * c.screenH / c.captureH
 }
