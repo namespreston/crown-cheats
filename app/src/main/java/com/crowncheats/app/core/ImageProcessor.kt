@@ -234,6 +234,30 @@ class ImageProcessor {
         return out
     }
 
+    /** Round ball candidate near the horizontal centre (Hough circles). */
+    fun findBall(bmp: Bitmap): Box? {
+        val g = grayMat(bmp)
+        Imgproc.GaussianBlur(g, g, Size(5.0, 5.0), 1.5)
+        val w = bmp.width
+        val h = bmp.height
+        val circles = Mat()
+        Imgproc.HoughCircles(g, circles, Imgproc.HOUGH_GRADIENT, 1.0, w * 0.05, 100.0, 20.0, (w * 0.025).toInt(), (w * 0.08).toInt())
+        var best: Box? = null
+        var bestScore = Double.MAX_VALUE
+        for (i in 0 until circles.cols()) {
+            val c = circles.get(0, i) ?: continue
+            val x = c[0]; val y = c[1]; val r = c[2]
+            if (abs(x - w / 2.0) > w * 0.2 || y < h * 0.08 || y > h * 0.75) continue
+            val score = abs(x - w / 2.0) + i * 3.0 // stronger accumulator first, closer to centre better
+            if (score < bestScore) {
+                bestScore = score
+                best = Box((x - r).toInt(), (y - r).toInt(), (x + r).toInt(), (y + r).toInt())
+            }
+        }
+        g.release(); circles.release()
+        return best
+    }
+
     private fun hueName(h: Double) = when {
         h < 8 || h >= 170 -> "red object"
         h < 22 -> "orange object"

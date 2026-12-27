@@ -9,6 +9,7 @@ data class Settings(
     val gameLabel: String = "",
     val autoplay: Boolean = true,
     val autoDismissAds: Boolean = true,
+    val helixTap: Boolean = false,
 )
 
 class SettingsManager(ctx: Context) {
@@ -19,6 +20,7 @@ class SettingsManager(ctx: Context) {
             prefs.getString("label", "") ?: "",
             prefs.getBoolean("autoplay", true),
             prefs.getBoolean("autoAds", true),
+            prefs.getBoolean("helixTap", false),
         )
     )
     val settings: StateFlow<Settings> = _settings
@@ -31,6 +33,7 @@ class SettingsManager(ctx: Context) {
             .putString("label", s.gameLabel)
             .putBoolean("autoplay", s.autoplay)
             .putBoolean("autoAds", s.autoDismissAds)
+            .putBoolean("helixTap", s.helixTap)
             .apply()
     }
 }

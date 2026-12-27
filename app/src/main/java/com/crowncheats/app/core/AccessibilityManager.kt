@@ -3,6 +3,8 @@ package com.crowncheats.app.core
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.graphics.Path
+import android.graphics.Rect
+import android.view.accessibility.AccessibilityNodeInfo
 import android.graphics.PixelFormat
 import android.os.Handler
 import android.os.Looper
@@ -40,6 +42,36 @@ object AccessibilityManager {
     internal fun onWindowChanged(pkg: String, cls: String) {
         foregroundPackage = pkg
         foregroundClass = cls
+    }
+
+    class NodeInfo(val text: String, val id: String, val rect: Rect, val clickable: Boolean)
+
+    /** Package of the window the user is really looking at (more reliable than window events alone). */
+    fun activePackage(): String? {
+        val p = service?.rootInActiveWindow?.packageName?.toString() ?: return null
+        return if (p == "com.android.systemui" || p.contains("inputmethod")) null else p
+    }
+
+    /** Visible accessibility nodes with text, description or view id (bounded traversal). */
+    fun nodes(): List<NodeInfo> {
+        val root = service?.rootInActiveWindow ?: return emptyList()
+        val out = ArrayList<NodeInfo>()
+        val stack = ArrayDeque<AccessibilityNodeInfo>()
+        stack.addLast(root)
+        var visited = 0
+        while (stack.isNotEmpty() && visited < 400) {
+            val n = stack.removeLast()
+            visited++
+            val text = (n.text ?: n.contentDescription)?.toString().orEmpty()
+            val id = n.viewIdResourceName.orEmpty()
+            if ((text.isNotBlank() || id.isNotBlank()) && n.isVisibleToUser) {
+                val r = Rect()
+                n.getBoundsInScreen(r)
+                if (r.width() > 0 && r.height() > 0) out.add(NodeInfo(text, id, r, n.isClickable))
+            }
+            for (i in 0 until n.childCount) n.getChild(i)?.let { stack.addLast(it) }
+        }
+        return out
     }
 
     /** Shows/hides the transparent teach overlay. [onTap] gets real screen pixel coordinates of each user tap. */

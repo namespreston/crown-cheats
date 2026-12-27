@@ -48,4 +48,18 @@ class AdvertisementDetectorTest {
         val texts = listOf(t("Skip Ad", 800, 100, 950, 160), t("Install now", 820, 150, 960, 200))
         repeat(3) { assertNull(d.analyze(texts, emptyList(), "", w, h).target) }
     }
+
+    @Test fun doneAfterReturningFromAdContextIsDismissable() {
+        val d = AdvertisementDetector()
+        val texts = listOf(t("Done", 850, 100, 960, 160))
+        d.analyze(texts, emptyList(), "", w, h, adContext = true)
+        val r = d.analyze(texts, emptyList(), "", w, h, adContext = true)
+        assertEquals(AdPhase.DISMISSABLE, r.phase)
+    }
+
+    @Test fun doneWithoutAdContextIsIgnored() {
+        val d = AdvertisementDetector()
+        val texts = listOf(t("Done", 850, 100, 960, 160))
+        repeat(3) { assertNull(d.analyze(texts, emptyList(), "", w, h).target) }
+    }
 }

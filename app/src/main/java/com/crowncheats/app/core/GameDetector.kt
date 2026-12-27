@@ -4,7 +4,7 @@ package com.crowncheats.app.core
 class GameDetector {
     companion object {
         private val VICTORY = listOf("victory", "level complete", "level cleared", "stage clear", "you win", "you won", "congratulations", "well done")
-        private val GAME_OVER = listOf("game over", "you lose", "you lost", "defeat", "you died", "level failed", "try again", "failed")
+        private val GAME_OVER = listOf("game over", "smashed", "curse", "you lose", "you lost", "defeat", "you died", "level failed", "try again", "failed")
         private val PAUSED = listOf("paused", "game paused")
         private val LOADING = listOf("loading")
         private val MENU = listOf("tap to start", "tap to play", "play", "start", "new game", "continue", "settings", "leaderboard", "next level")

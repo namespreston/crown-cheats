@@ -10,7 +10,7 @@ class ActionController(private val stats: StatisticsManager, private val logger:
     fun bind(c: ScreenCaptureManager?) { capture = c }
 
     private suspend fun throttle() {
-        val wait = 250 - (System.currentTimeMillis() - lastAt)
+        val wait = 60 - (System.currentTimeMillis() - lastAt)
         if (wait > 0) delay(wait)
         lastAt = System.currentTimeMillis()
     }
@@ -26,7 +26,7 @@ class ActionController(private val stats: StatisticsManager, private val logger:
     suspend fun swipe(x1: Int, y1: Int, x2: Int, y2: Int): Boolean {
         val c = capture ?: return false
         throttle()
-        val ok = AccessibilityManager.gesture(sx(c, x1), sy(c, y1), sx(c, x2), sy(c, y2), 250)
+        val ok = AccessibilityManager.gesture(sx(c, x1), sy(c, y1), sx(c, x2), sy(c, y2), 110)
         if (ok) stats.action() else logger.log("Swipe failed", "WARN")
         return ok
     }

@@ -17,7 +17,7 @@ class AdvertisementDetector {
     companion object {
         const val MIN_CONFIDENCE = 0.75f
 
-        private val CLOSE_WORDS = setOf("close", "closead", "closeads")
+        private val CLOSE_WORDS = setOf("close", "closead", "closeads", "done", "dismiss")
         private val SKIP_AD_WORDS = setOf("skipad", "skipads", "skipvideo")
         private val SKIP_WORDS = setOf("skip")
         private val X_GLYPHS = setOf("x", "×", "✕", "✖", "✗", "╳", "⨯")
@@ -59,12 +59,15 @@ class AdvertisementDetector {
         frameH: Int,
         learned: List<Target> = emptyList(),
         foreignActivity: Boolean = false,
+        nodeTargets: List<Target> = emptyList(),
+        adContext: Boolean = false,
     ): AdResult {
         val cls = foregroundClass.lowercase()
         val classEvidence = AD_CLASS_MARKERS.any { cls.contains(it) } || foregroundClass in learnedClasses
         val reasons = ArrayList<String>()
         if (classEvidence) reasons.add("ad activity")
         if (learned.isNotEmpty()) reasons.add("taught close button")
+        if (adContext) reasons.add("returned to the game after an ad")
 
         var textEvidence = false
         var countdown: String? = null // explicit "reward in 5" / "skip in 5" style timer
@@ -94,12 +97,13 @@ class AdvertisementDetector {
         }
         glyphs.forEach { candidates.add(it) }
         learned.forEach { candidates.add(it) }
+        nodeTargets.forEach { candidates.add(it) }
 
         val explicitSkip = candidates.any { it.label.lowercase().filter(Char::isLetter) in SKIP_AD_WORDS }
         // An activity that is not the game's main one, together with a close-like control, is an ad.
         val foreignEvidence = foreignActivity && candidates.isNotEmpty()
         if (foreignEvidence) reasons.add("different activity than gameplay")
-        val evidence = classEvidence || textEvidence || countdown != null || explicitSkip || learned.isNotEmpty() || foreignEvidence
+        val evidence = classEvidence || textEvidence || countdown != null || explicitSkip || learned.isNotEmpty() || foreignEvidence || adContext
         if (!evidence) {
             reset()
             return AdResult()
@@ -108,7 +112,7 @@ class AdvertisementDetector {
         val timer = countdown ?: bareTimer
         if (timer != null) {
             reset()
-            return AdResult(AdPhase.COUNTDOWN, null, timer, "countdown '$timer' visible: " + reasons.distinct().joinToString())
+            return AdResult(AdPhase.COUNTDOWN, null, timer, "countdown '$timer' visible: " + reasons.distinct().joinToString(), candidates.size)
         }
 
         val unsafe = texts.filter { t -> DANGEROUS.any { t.text.lowercase().contains(it) } }
@@ -118,16 +122,16 @@ class AdvertisementDetector {
 
         if (best == null) {
             reset()
-            return AdResult(AdPhase.WAITING, null, null, "no safe close control: " + reasons.distinct().joinToString())
+            return AdResult(AdPhase.WAITING, null, null, "no safe close control: " + reasons.distinct().joinToString(), candidates.size)
         }
 
         val prev = lastCandidate
         if (prev != null && abs(prev.cx - best.box.cx) <= 14 && abs(prev.cy - best.box.cy) <= 14) stableCount++ else stableCount = 1
         lastCandidate = best.box
         return if (stableCount >= 2) {
-            AdResult(AdPhase.DISMISSABLE, best, null, "'${best.label}' confirmed in ${stableCount} frames")
+            AdResult(AdPhase.DISMISSABLE, best, null, "'${best.label}' confirmed in ${stableCount} frames", candidates.size)
         } else {
-            AdResult(AdPhase.WAITING, null, null, "confirming '${best.label}' position")
+            AdResult(AdPhase.WAITING, null, null, "confirming '${best.label}' position", candidates.size)
         }
     }
 }

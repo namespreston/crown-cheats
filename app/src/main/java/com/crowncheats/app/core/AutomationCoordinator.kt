@@ -143,9 +143,18 @@ class AutomationCoordinator(
         var lastActionAt = 0L
         var warnedA11y = false
         var gaveUpLogged = false
+        var leftForExternal = false
+        var adContextUntil = 0L
+        var lastAdSeenAt = 0L
+        var candSeen = false
+        var noCandFrames = 0
+        var fast = false
+        var lastNodeAt = 0L
+        var nodeTexts: List<TextBlock> = emptyList()
+        var nodeTargets: List<Target> = emptyList()
 
         while (scope?.isActive == true) {
-            delay(350)
+            delay(if (fast) 110 else 350)
             try {
                 val now = System.currentTimeMillis()
                 val dt = now - lastTick
@@ -165,16 +174,48 @@ class AutomationCoordinator(
                 }
                 warnedA11y = false
 
-                val fgGame = AccessibilityManager.foregroundPackage == s.gamePackage
+                val activePkg = AccessibilityManager.activePackage() ?: AccessibilityManager.foregroundPackage
+                val fgGame = activePkg == s.gamePackage
                 if (fgGame && !wasGameFg) logger.log("${s.gameLabel.ifBlank { s.gamePackage }} detected in foreground")
-                if (!fgGame && wasGameFg) { logger.log("Game left the foreground"); pending = null; prev = null }
+                if (!fgGame && wasGameFg) {
+                    logger.log("Game left the foreground")
+                    pending = null; prev = null; fast = false
+                    if (adEpisode || now - lastAdSeenAt < 60_000) {
+                        leftForExternal = true
+                        logger.log("Ad opened outside the game ($activePkg) - not touching anything, waiting for you to return")
+                    }
+                }
+                if (fgGame && wasGameFg.not() && leftForExternal) {
+                    leftForExternal = false
+                    adContextUntil = now + 120_000
+                    if (!adEpisode) adEpisode = true
+                    candSeen = false; noCandFrames = 0; dismissAttempts = 0; gaveUpLogged = false
+                    ads.reset()
+                    logger.log("Back in the game after an ad - looking for a Close/X/Skip control")
+                }
                 wasGameFg = fgGame
                 if (!fgGame) {
-                    publishIdle(frame, ScreenState.NOT_ACTIVE.label, ScreenState.NOT_ACTIVE); continue
+                    val st = if (leftForExternal) "Ad opened outside the game - waiting for you to return" else ScreenState.NOT_ACTIVE.label
+                    publishIdle(frame, st, ScreenState.NOT_ACTIVE); continue
+                }
+
+                val adContext = now < adContextUntil
+                if (adContextUntil != 0L && !adContext) { adContextUntil = 0; if (adEpisode && !awaitingVerify) { adEpisode = false; ads.reset(); logger.log("Ad context timed out - gameplay resumed") } }
+                if (adContext || adEpisode || !fast || now - lastNodeAt > 1500) {
+                    lastNodeAt = now
+                    val nodes = AccessibilityManager.nodes()
+                    val sw = capt.screenW.toFloat(); val sh = capt.screenH.toFloat()
+                    val fx = capt.captureW / sw; val fy = capt.captureH / sh
+                    fun box(n: AccessibilityManager.NodeInfo) = Box((n.rect.left * fx).toInt(), (n.rect.top * fy).toInt(), (n.rect.right * fx).toInt(), (n.rect.bottom * fy).toInt())
+                    nodeTexts = nodes.filter { it.text.isNotBlank() }.map { TextBlock(it.text, box(it)) }
+                    nodeTargets = nodes.filter {
+                        val id = it.id.lowercase()
+                        (id.contains("close") || id.contains("dismiss") || id.contains("skip")) && it.rect.width() < sw * 0.25f && it.rect.height() < sw * 0.25f
+                    }.map { Target(box(it), "node:" + it.id.substringAfterLast('/'), 0.92f) }
                 }
 
                 val cls = AccessibilityManager.foregroundClass
-                val p = perception.perceive(frame, prev, true, cls, isForeign(cls))
+                val p = perception.perceive(frame, prev, true, cls, isForeign(cls), nodeTexts, nodeTargets, adContext, fast)
                 prev = frame
 
                 if (p.screen == ScreenState.GAMEPLAY && !p.ad.isAd && cls.isNotBlank()) classCounts.merge(cls, 1, Int::plus)
@@ -186,13 +227,25 @@ class AutomationCoordinator(
                 var decision: Decision? = null
                 var targetBox: Box? = null
 
-                if (p.ad.isAd) {
+                if (p.ad.isAd) lastAdSeenAt = now
+                if (p.ad.candidates > 0) { candSeen = true; noCandFrames = 0 } else noCandFrames++
+                if (adContext && adEpisode && ((awaitingVerify && noCandFrames >= 2) || (candSeen && noCandFrames >= 3))) {
+                    if (awaitingVerify) { stats.adDismissed(); logger.log("Advertisement dismissed (verified gone)") }
+                    else logger.log("Advertisement closed")
+                    logger.log("Gameplay resumed")
+                    adEpisode = false; adContextUntil = 0; awaitingVerify = false; dismissAttempts = 0; gaveUpLogged = false
+                    candSeen = false; noCandFrames = 0; ads.reset()
+                    publish(p, null, null, false); continue
+                }
+
+                if (p.ad.isAd || (adContext && adEpisode)) {
                     adGone = 0
                     pending?.let {
                         learning.observe(s.gamePackage, it.d.context, it.d.action, learning.reward(it.before, p), it.d.context, it.d.nextCandidates)
                         logger.log("Last action '${it.d.label}' led to an ad - penalised", "WARN")
                     }
                     pending = null
+                    fast = false
                     if (!adEpisode) {
                         adEpisode = true
                         stats.adDetected()
@@ -213,7 +266,7 @@ class AutomationCoordinator(
                             }
                         }
                     }
-                } else if (adEpisode) {
+                } else if (adEpisode && !adContext) {
                     if (++adGone >= 2) {
                         adEpisode = false
                         if (awaitingVerify) { stats.adDismissed(); logger.log("Advertisement dismissed (verified gone)") }
@@ -230,9 +283,11 @@ class AutomationCoordinator(
                             pending = null
                         }
                     }
-                    val minGap = if (p.screen == ScreenState.GAMEPLAY) 500L else 1800L
+                    val helixGame = ai.isHelixGame(s.gameLabel)
+                    fast = helixGame && p.screen == ScreenState.GAMEPLAY
+                    val minGap = if (fast) 120L else if (p.screen == ScreenState.GAMEPLAY) 500L else 1800L
                     if (pending == null && now - lastActionAt >= minGap) {
-                        val d = ai.decide(p, s.gamePackage)
+                        val d = ai.decide(p, s.gamePackage, s.gameLabel, s.helixTap)
                         decision = d
                         if (d.kind != ActionKind.WAIT) {
                             targetBox = Box(d.x - 14, d.y - 14, d.x + 14, d.y + 14)

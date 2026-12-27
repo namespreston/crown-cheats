@@ -64,6 +64,7 @@ class MainActivity : ComponentActivity() {
             onPause = { app.coordinator.togglePause() },
             onStop = { startService(Intent(this, CaptureService::class.java).setAction(CaptureService.ACTION_STOP)) },
             onAutoplay = { v -> app.settings.update { it.copy(autoplay = v) } },
+            onHelixTap = { v -> app.settings.update { it.copy(helixTap = v) } },
             onAutoAds = { v -> app.settings.update { it.copy(autoDismissAds = v) } },
             onPickGame = { pkg, label -> app.settings.update { it.copy(gamePackage = pkg, gameLabel = label) } },
             onOpenA11y = { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },

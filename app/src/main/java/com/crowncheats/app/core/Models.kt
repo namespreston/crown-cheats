@@ -42,6 +42,7 @@ data class AdResult(
     val target: Target? = null,
     val countdown: String? = null,
     val reason: String = "",
+    val candidates: Int = 0,
 ) {
     val isAd get() = phase != AdPhase.NONE
 }

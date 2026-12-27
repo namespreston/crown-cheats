@@ -11,6 +11,7 @@ import com.crowncheats.app.core.AutomationCoordinator
 import com.crowncheats.app.core.GameDetector
 import com.crowncheats.app.core.GamePerceptionEngine
 import com.crowncheats.app.core.GameStateManager
+import com.crowncheats.app.core.HelixPlayer
 import com.crowncheats.app.core.ImageProcessor
 import com.crowncheats.app.core.LearningEngine
 import com.crowncheats.app.core.OCRProcessor
@@ -46,7 +47,7 @@ class CrownApp : Application() {
         val perception = GamePerceptionEngine(image, OCRProcessor(), ObjectDetectionEngine(image), ads, detector, closeLearner)
         val learning = LearningEngine(dao)
         coordinator = AutomationCoordinator(
-            settings, perception, ads, detector, AIController(learning), learning,
+            settings, perception, ads, detector, AIController(learning, HelixPlayer(image)), learning,
             ActionController(stats, logger), gameState, stats, logger, image, closeLearner,
         )
         if (!cvOk) logger.log("OpenCV failed to initialise", "ERROR")

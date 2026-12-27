@@ -26,7 +26,7 @@ data class GameProfile(
     val id: String,
     val startWords: List<String> = listOf("tap to start", "tap to play", "start", "play", "new game", "continue", "next level"),
     val victoryWords: List<String> = listOf("next level", "next", "continue", "tap to continue", "ok"),
-    val gameOverWords: List<String> = listOf("try again", "retry", "play again", "restart", "tap to retry"),
+    val gameOverWords: List<String> = listOf("try again", "retry", "play again", "restart", "tap to retry", "tap to play", "tap to restart"),
     val pausedWords: List<String> = listOf("resume", "continue", "play"),
     val neverTap: List<String> = listOf(
         "watch", "ad", "ads", "free", "reward", "claim", "revive", "x2", "x3", "double", "buy", "shop",
@@ -40,21 +40,23 @@ object GameProfiles {
     fun forGame(pkg: String): GameProfile = custom[pkg] ?: GameProfile(pkg)
 }
 
-class AIController(private val learning: LearningEngine) {
+class AIController(private val learning: LearningEngine, private val helix: HelixPlayer) {
     companion object {
         const val COLS = 6
         const val ROWS = 10
         const val SWIPE_BASE = COLS * ROWS // 60..63: left, right, up, down
     }
 
-    fun decide(p: Perception, game: String): Decision {
+    fun isHelixGame(label: String) = label.lowercase().let { it.contains("crown crush") || it.contains("helix") }
+
+    fun decide(p: Perception, game: String, label: String = "", helixTap: Boolean = false): Decision {
         val profile = GameProfiles.forGame(game)
         return when (p.screen) {
             ScreenState.MENU -> button(p, profile, profile.startWords, "Press the start button")
             ScreenState.VICTORY -> button(p, profile, profile.victoryWords, "Advance to the next level")
             ScreenState.GAME_OVER -> button(p, profile, profile.gameOverWords, "Restart after game over")
             ScreenState.PAUSED -> button(p, profile, profile.pausedWords, "Resume the game")
-            ScreenState.GAMEPLAY -> play(p, profile, game)
+            ScreenState.GAMEPLAY -> if (isHelixGame(label)) helix.decide(p, helixTap) else play(p, profile, game)
             ScreenState.LOADING -> wait("Waiting for loading to finish")
             ScreenState.AD -> wait("Advertisement active - not playing")
             ScreenState.NOT_ACTIVE -> wait("Waiting for the game to be in the foreground")

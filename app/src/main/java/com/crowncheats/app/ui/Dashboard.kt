@@ -84,7 +84,7 @@ fun Dashboard(
     ui: UiState, settings: Settings, stats: Stats, logs: List<LogEntry>, accessibilityOn: Boolean, taught: Int,
     onTeach: () -> Unit, onForget: () -> Unit,
     onStart: () -> Unit, onPause: () -> Unit, onStop: () -> Unit,
-    onAutoplay: (Boolean) -> Unit, onAutoAds: (Boolean) -> Unit,
+    onAutoplay: (Boolean) -> Unit, onAutoAds: (Boolean) -> Unit, onHelixTap: (Boolean) -> Unit,
     onPickGame: (String, String) -> Unit, onOpenA11y: () -> Unit, onOpenGame: () -> Unit,
 ) {
     var picking by remember { mutableStateOf(false) }
@@ -141,6 +141,7 @@ fun Dashboard(
             Panel("Controls") {
                 ToggleRow("Autoplay (AI plays the game)", settings.autoplay, onAutoplay)
                 ToggleRow("Automatic ad dismissal", settings.autoDismissAds, onAutoAds)
+                ToggleRow("Crown Crush: steer by tapping (off = drag)", settings.helixTap, onHelixTap)
             }
         }
         item {
