@@ -12,9 +12,12 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.crowncheats.app.core.CaptureService
+import com.crowncheats.app.core.RootDetectionService
+import com.crowncheats.app.ui.RootDetectionPanel
 import com.crowncheats.app.ui.CrownTheme
 import com.crowncheats.app.ui.Dashboard
 
@@ -37,6 +40,7 @@ class MainActivity : ComponentActivity() {
         val stats by app.stats.stats.collectAsStateWithLifecycle()
         val logs by app.logger.logs.collectAsStateWithLifecycle()
         val taught by app.closeLearner.count.collectAsStateWithLifecycle()
+        val root by app.rootDetection.ui.collectAsStateWithLifecycle()
         val a11y by app.accessibility.enabled.collectAsStateWithLifecycle()
 
         val projection = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
@@ -52,6 +56,15 @@ class MainActivity : ComponentActivity() {
                 app.logger.log("Screen capture permission was denied", "WARN")
             }
         }
+
+        val pickRef = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+            if (uri != null) {
+                val ok = app.references.import(uri, "ref_${System.currentTimeMillis()}.png")
+                app.logger.log(if (ok) "Reference image added" else "That file is not a usable image", if (ok) "INFO" else "WARN")
+                app.rootDetection.refreshReferences()
+            }
+        }
+        val refNames = remember(root.references) { app.references.list().map { it.name } }
 
         Dashboard(
             ui = ui, settings = settings, stats = stats, logs = logs, accessibilityOn = a11y, taught = taught,
@@ -70,6 +83,19 @@ class MainActivity : ComponentActivity() {
             onOpenA11y = { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
             onOpenGame = {
                 packageManager.getLaunchIntentForPackage(settings.gamePackage)?.let { startActivity(it) }
+            },
+            rootPanel = {
+                RootDetectionPanel(
+                    root = root, settings = settings, referenceNames = refNames,
+                    onCheckRoot = { app.rootDetection.checkRootAsync() },
+                    onStart = { startForegroundService(Intent(ctx, RootDetectionService::class.java).setAction(RootDetectionService.ACTION_START)) },
+                    onStop = { startService(Intent(ctx, RootDetectionService::class.java).setAction(RootDetectionService.ACTION_STOP)) },
+                    onDiagnostics = { app.rootDetection.runDiagnostics() },
+                    onInterval = { app.rootDetection.setInterval(it) },
+                    onThreshold = { v -> app.settings.update { it.copy(rootThreshold = v) } },
+                    onAddReference = { pickRef.launch("image/*") },
+                    onDeleteReference = { n -> app.references.list().firstOrNull { it.name == n }?.let { app.references.delete(it) }; app.rootDetection.refreshReferences() },
+                )
             },
         )
     }

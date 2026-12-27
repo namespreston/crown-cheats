@@ -10,6 +10,8 @@ data class Settings(
     val autoplay: Boolean = true,
     val autoDismissAds: Boolean = true,
     val helixTap: Boolean = false,
+    val rootIntervalMs: Long = 2000L,
+    val rootThreshold: Float = 0.85f,
 )
 
 class SettingsManager(ctx: Context) {
@@ -21,6 +23,8 @@ class SettingsManager(ctx: Context) {
             prefs.getBoolean("autoplay", true),
             prefs.getBoolean("autoAds", true),
             prefs.getBoolean("helixTap", false),
+            prefs.getLong("rootIntervalMs", 2000L),
+            prefs.getFloat("rootThreshold", 0.85f),
         )
     )
     val settings: StateFlow<Settings> = _settings
@@ -34,6 +38,8 @@ class SettingsManager(ctx: Context) {
             .putBoolean("autoplay", s.autoplay)
             .putBoolean("autoAds", s.autoDismissAds)
             .putBoolean("helixTap", s.helixTap)
+            .putLong("rootIntervalMs", s.rootIntervalMs)
+            .putFloat("rootThreshold", s.rootThreshold)
             .apply()
     }
 }

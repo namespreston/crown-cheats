@@ -16,7 +16,11 @@ import com.crowncheats.app.core.ImageProcessor
 import com.crowncheats.app.core.LearningEngine
 import com.crowncheats.app.core.OCRProcessor
 import com.crowncheats.app.core.ObjectDetectionEngine
+import com.crowncheats.app.core.ReferenceStore
+import com.crowncheats.app.core.RootDetectionManager
+import com.crowncheats.app.core.RootScreenCapture
 import com.crowncheats.app.core.SettingsManager
+import com.crowncheats.app.core.TemplateMatcher
 import com.crowncheats.app.core.StatisticsManager
 import com.crowncheats.app.data.CrownDatabase
 import org.opencv.android.OpenCVLoader
@@ -30,6 +34,8 @@ class CrownApp : Application() {
     lateinit var coordinator: AutomationCoordinator
     lateinit var closeLearner: AdCloseLearner
     val accessibility = AccessibilityManager
+    lateinit var rootDetection: RootDetectionManager
+    lateinit var references: ReferenceStore
 
     override fun onCreate() {
         super.onCreate()
@@ -50,6 +56,9 @@ class CrownApp : Application() {
             settings, perception, ads, detector, AIController(learning, HelixPlayer(image)), learning,
             ActionController(stats, logger), gameState, stats, logger, image, closeLearner,
         )
+        references = ReferenceStore(this)
+        rootDetection = RootDetectionManager(RootScreenCapture(cacheDir), TemplateMatcher(references), settings, logger)
+        rootDetection.refreshReferences()
         if (!cvOk) logger.log("OpenCV failed to initialise", "ERROR")
     }
 }

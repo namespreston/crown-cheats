@@ -56,7 +56,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.aspectRatio
 import android.content.Intent
 import androidx.compose.ui.graphics.toArgb
+import com.crowncheats.app.core.DiagStatus
 import com.crowncheats.app.core.OverlayKind
+import com.crowncheats.app.core.RootState
+import com.crowncheats.app.core.RootUi
 import com.crowncheats.app.core.Settings
 import com.crowncheats.app.core.Stats
 import com.crowncheats.app.core.UiState
@@ -86,6 +89,7 @@ fun Dashboard(
     onStart: () -> Unit, onPause: () -> Unit, onStop: () -> Unit,
     onAutoplay: (Boolean) -> Unit, onAutoAds: (Boolean) -> Unit, onHelixTap: (Boolean) -> Unit,
     onPickGame: (String, String) -> Unit, onOpenA11y: () -> Unit, onOpenGame: () -> Unit,
+    rootPanel: @Composable () -> Unit = {},
 ) {
     var picking by remember { mutableStateOf(false) }
     if (picking) GamePicker({ picking = false }) { pkg, label -> picking = false; onPickGame(pkg, label) }
@@ -115,7 +119,7 @@ fun Dashboard(
                 }
                 Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("Accessibility service (touch)", color = Muted, fontSize = 12.sp)
+                        Text("Accessibility service (touch - classic mode only)", color = Muted, fontSize = 12.sp)
                         Text(if (accessibilityOn) "Enabled" else "Disabled - required for taps",
                             color = if (accessibilityOn) Color(0xFF4ADE80) else Color(0xFFF87171))
                     }
@@ -159,6 +163,7 @@ fun Dashboard(
                 if (ui.teaching) Text("Teaching ON - your taps are being watched", color = Gold, modifier = Modifier.padding(top = 6.dp))
             }
         }
+        item { rootPanel() }
         item { Preview(ui) }
         item {
             Panel("AI status") {
@@ -299,4 +304,78 @@ private fun GamePicker(onDismiss: () -> Unit, onPick: (String, String) -> Unit) 
             }
         },
     )
+}
+
+/** Root screenshot detection: needs only root (su) - no Accessibility Service, no MediaProjection. */
+@Composable
+fun RootDetectionPanel(
+    root: RootUi, settings: Settings, referenceNames: List<String>,
+    onCheckRoot: () -> Unit, onStart: () -> Unit, onStop: () -> Unit, onDiagnostics: () -> Unit,
+    onInterval: (Long) -> Unit, onThreshold: (Float) -> Unit, onAddReference: () -> Unit, onDeleteReference: (String) -> Unit,
+) {
+    val green = Color(0xFF4ADE80)
+    val red = Color(0xFFF87171)
+    Panel("Root screenshot detection") {
+        Text(
+            "Takes periodic screenshots with su + /system/bin/screencap and matches them against your reference images. " +
+                "Needs root only.",
+            color = Muted, fontSize = 12.sp,
+        )
+        Info("Root permission", root.rootStatus.state.name.replace('_', ' ') + " - " + root.rootStatus.detail)
+        if (root.rootStatus.state == RootState.NO_SU || root.rootStatus.state == RootState.DENIED) {
+            Text(
+                "Root is not available to Crown Cheats. Enable root for this app in VMOS (root manager / settings) and press Check root.",
+                color = red, fontSize = 12.sp,
+            )
+        }
+        Info("screencap", root.screencap)
+        Info("Screenshot capture", root.captureStatus + if (root.shots + root.failures > 0) "  (${root.shots} ok, ${root.failures} failed)" else "")
+        Info("Last screenshot", root.lastShot)
+        Info("Last detection", root.lastDetection)
+        root.thumbnail?.let {
+            Image(
+                it.asImageBitmap(), "Last screenshot", Modifier.padding(top = 6.dp).heightIn(max = 240.dp).clip(RoundedCornerShape(10.dp)),
+                contentScale = ContentScale.Fit,
+            )
+        }
+        Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (root.running) Button(
+                onClick = onStop,
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB91C1C), contentColor = Color.White),
+            ) { Text("Stop detection") }
+            else Button(onClick = onStart) { Text("Start detection") }
+            OutlinedButton(onClick = onCheckRoot) { Text("Check root") }
+        }
+        Text("Screenshot interval: ${settings.rootIntervalMs / 1000.0} s", Modifier.padding(top = 10.dp), color = Muted, fontSize = 12.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf(1000L, 2000L, 3000L, 5000L, 10000L).forEach { ms ->
+                if (ms == settings.rootIntervalMs) Button(onClick = { onInterval(ms) }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp)) { Text("${ms / 1000}s") }
+                else OutlinedButton(onClick = { onInterval(ms) }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp)) { Text("${ms / 1000}s") }
+            }
+        }
+        Text("Match confidence threshold: ${(settings.rootThreshold * 100).toInt()}%", Modifier.padding(top = 10.dp), color = Muted, fontSize = 12.sp)
+        androidx.compose.material3.Slider(value = settings.rootThreshold, onValueChange = onThreshold, valueRange = 0.5f..0.99f)
+
+        Text("Reference images (${referenceNames.size})", Modifier.padding(top = 6.dp), fontWeight = FontWeight.SemiBold)
+        Text("Add small screenshots of the things you want found. None are bundled.", color = Muted, fontSize = 12.sp)
+        referenceNames.forEach { n ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val m = root.matches.firstOrNull { it.name == n }
+                Text(
+                    n + (m?.let { "  ${(it.confidence * 100).toInt()}%" + if (it.found) " @(${it.x},${it.y})" else "" } ?: ""),
+                    Modifier.weight(1f), fontSize = 13.sp, color = if (m?.found == true) green else Color.Unspecified,
+                )
+                TextButton(onClick = { onDeleteReference(n) }) { Text("Remove") }
+            }
+        }
+        OutlinedButton(onClick = onAddReference) { Text("Add reference image") }
+
+        Text("Diagnostics", Modifier.padding(top = 12.dp), fontWeight = FontWeight.SemiBold)
+        OutlinedButton(onClick = onDiagnostics, enabled = !root.diagRunning) { Text(if (root.diagRunning) "Running..." else "Run diagnostics") }
+        root.diag.sortedBy { it.name }.forEach { d ->
+            val c = when (d.status) { DiagStatus.PASS -> green; DiagStatus.FAIL -> red; DiagStatus.INFO -> Gold; DiagStatus.SKIP -> Muted }
+            Text("${d.status.name}  ${d.name}", color = c, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Text(d.detail, color = Muted, fontSize = 12.sp)
+        }
+    }
 }
